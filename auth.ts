@@ -1,10 +1,10 @@
+
 import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { verify } from "otplib";
 
 const URL_GOOGLE_APPS_SCRIPT =
   "https://script.google.com/macros/s/AKfycbyzQvmlyQfvh_Y1JFHG697N5vbj59w-EuPfR1WmBuUGxBZ1swciS6VeMLLXdljV8KdFdQ/exec";
-
 
 // =====================================================
 // OBTER IP DA REQUISIÇÃO
@@ -19,46 +19,30 @@ const URL_GOOGLE_APPS_SCRIPT =
 function obterIpRequisicao(
   request: Request | undefined
 ): string {
-
   if (!request) {
-
     return "desconhecido";
-
   }
 
-
-  const encaminhado =
-    request.headers.get(
-      "x-forwarded-for"
-    );
-
+  const encaminhado = request.headers.get(
+    "x-forwarded-for"
+  );
 
   if (encaminhado) {
-
     return encaminhado
       .split(",")[0]
       .trim();
-
   }
 
-
-  const ipReal =
-    request.headers.get(
-      "x-real-ip"
-    );
-
+  const ipReal = request.headers.get(
+    "x-real-ip"
+  );
 
   if (ipReal) {
-
     return ipReal.trim();
-
   }
 
-
   return "localhost";
-
 }
-
 
 // =====================================================
 // VERIFICAR BLOQUEIO DE LOGIN NO GOOGLE APPS SCRIPT
@@ -71,54 +55,36 @@ async function verificarBloqueioLogin(
   tentativasRestantes: number;
   minutosRestantes: number;
 }> {
-
   try {
+    const resposta = await fetch(
+      `${URL_GOOGLE_APPS_SCRIPT}?acao=verificarBloqueioLogin&ip=${encodeURIComponent(
+        ip
+      )}`,
+      {
+        method: "GET",
+        cache: "no-store",
+      }
+    );
 
-    const resposta =
-      await fetch(
-        `${URL_GOOGLE_APPS_SCRIPT}?acao=verificarBloqueioLogin&ip=${encodeURIComponent(
-          ip
-        )}`,
-        {
-          method: "GET",
-          cache: "no-store",
-        }
-      );
-
-
-    const resultado =
-      await resposta.json();
-
+    const resultado = await resposta.json();
 
     return {
+      bloqueado: Boolean(resultado.bloqueado),
 
-      bloqueado:
-        Boolean(
-          resultado.bloqueado
-        ),
+      tentativasRestantes: Number(
+        resultado.tentativasRestantes ?? 5
+      ),
 
-      tentativasRestantes:
-        Number(
-          resultado.tentativasRestantes ??
-          5
-        ),
-
-      minutosRestantes:
-        Number(
-          resultado.minutosRestantes ??
-          0
-        ),
-
+      minutosRestantes: Number(
+        resultado.minutosRestantes ?? 0
+      ),
     };
 
-
   } catch (erro) {
-
     console.error(
       "Erro ao verificar bloqueio de login:",
       erro
     );
-
 
     // =================================================
     // FALHAR ABERTO
@@ -130,19 +96,12 @@ async function verificarBloqueioLogin(
     //
 
     return {
-
       bloqueado: false,
-
       tentativasRestantes: 5,
-
       minutosRestantes: 0,
-
     };
-
   }
-
 }
-
 
 // =====================================================
 // REGISTRAR TENTATIVA DE LOGIN FALHA
@@ -151,52 +110,41 @@ async function verificarBloqueioLogin(
 async function registrarTentativaLoginFalha(
   ip: string
 ): Promise<void> {
-
   try {
-
     await fetch(
-
       URL_GOOGLE_APPS_SCRIPT,
-
       {
-
         method: "POST",
 
         headers: {
-
-          "Content-Type":
-            "text/plain;charset=utf-8",
-
+          "Content-Type": "text/plain;charset=utf-8",
         },
 
-        body:
-          JSON.stringify({
-
-            acao:
-              "registrarTentativaLoginFalha",
-
-            ip:
-              ip,
-
-          }),
-
+        body: JSON.stringify({
+          acao: "registrarTentativaLoginFalha",
+          ip: ip,
+        }),
       }
-
     );
 
   } catch (erro) {
-
     console.error(
       "Erro ao registrar tentativa de login falha:",
       erro
     );
-
   }
-
 }
 
+// =====================================================
+// CONFIGURAÇÃO DO NEXTAUTH
+// =====================================================
 
-export const { handlers, auth, signIn, signOut } = NextAuth({
+export const {
+  handlers,
+  auth,
+  signIn,
+  signOut,
+} = NextAuth({
   providers: [
     Credentials({
       name: "Credenciais",
@@ -219,41 +167,23 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       },
 
       async authorize(credentials, request) {
-
-        const ip =
-          obterIpRequisicao(
-            request
-          );
-
+        const ip = obterIpRequisicao(request);
 
         // =================================================
         // VERIFICAR SE O IP ESTÁ BLOQUEADO
         // =================================================
-        //
-        // Isso acontece ANTES de comparar usuário e
-        // senha — é o controle real de segurança, não
-        // apenas uma mensagem na tela.
-        //
 
         const statusBloqueio =
-          await verificarBloqueioLogin(
-            ip
-          );
+          await verificarBloqueioLogin(ip);
 
-
-        if (
-          statusBloqueio.bloqueado
-        ) {
-
+        if (statusBloqueio.bloqueado) {
           console.warn(
             "Login bloqueado por rate limiting:",
             ip
           );
 
           return null;
-
         }
-
 
         // =================================================
         // VALIDAR USUÁRIO E SENHA
@@ -266,39 +196,34 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           credentials?.username === username &&
           credentials?.password === password;
 
-
         // =================================================
         // VALIDAR CÓDIGO TOTP (SEGUNDO FATOR)
         // =================================================
-        //
-        // Só verifica o código se usuário e senha já
-        // estiverem certos — evita gastar processamento
-        // e, mais importante, não revela por meio de
-        // timing se o problema foi a senha ou o código.
-        //
 
         let codigoValido = false;
 
-          if (credenciaisCorretas) {
-            try {
-              const resultadoTotp = await verify({
-                secret: process.env.ADMIN_TOTP_SECRET || "",
-                token: String(credentials?.token || "").trim(),
-              });
+        if (credenciaisCorretas) {
+          try {
+            const resultadoTotp = await verify({
+              secret:
+                process.env.ADMIN_TOTP_SECRET || "",
 
-              codigoValido = resultadoTotp.valid;
+              token: String(
+                credentials?.token || ""
+              ).trim(),
+            });
 
-            } catch (erroTotp) {
+            codigoValido = resultadoTotp.valid;
 
-              console.error(
-                "Erro ao verificar código TOTP:",
-                erroTotp
-              );
+          } catch (erroTotp) {
+            console.error(
+              "Erro ao verificar código TOTP:",
+              erroTotp
+            );
 
-              codigoValido = false;
-            }
+            codigoValido = false;
           }
-
+        }
 
         // =================================================
         // SUCESSO — SENHA E CÓDIGO CORRETOS
@@ -308,31 +233,19 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           credenciaisCorretas &&
           codigoValido
         ) {
-
           return {
             id: "admin",
             name: "Administrador",
           };
-
         }
-
 
         // =================================================
         // FALHA — REGISTRAR TENTATIVA
         // =================================================
-        //
-        // Não diferenciamos na resposta se foi a senha
-        // ou o código que errou, para não dar pistas a
-        // quem estiver tentando adivinhar.
-        //
 
-        await registrarTentativaLoginFalha(
-          ip
-        );
-
+        await registrarTentativaLoginFalha(ip);
 
         return null;
-
       },
     }),
   ],
@@ -344,6 +257,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   session: {
     strategy: "jwt",
   },
+
+  // =====================================================
+  // CONTROLE DE ACESSO ÀS ROTAS
+  // =====================================================
 
   callbacks: {
     authorized({ auth, request }) {
@@ -357,7 +274,15 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         return true;
       }
 
-      // Todas as demais páginas e APIs administrativas
+      // Consulta pública das configurações das inscrições.
+      if (
+        pathname === "/api/admin/configuracoes" &&
+        request.method === "GET"
+      ) {
+        return true;
+      }
+
+      // Demais páginas e operações administrativas
       // exigem autenticação.
       return !!auth?.user;
     },
